@@ -405,3 +405,12 @@ fn more_names_than_the_intern_pool_holds_round_trip() {
     let expected: Vec<String> = (0..COUNT).map(|i| format!("n{i}")).collect();
     assert!(names.eq(expected.iter().chain(&expected).map(String::as_str)));
 }
+
+#[test]
+fn custom_entity_in_attribute_value_is_an_error() {
+    let xml = r#"<!DOCTYPE r [<!ENTITY lol "expanded">]><r a="&lol;"/>"#;
+    assert!(matches!(
+        android_abx::xml_to_abx(xml),
+        Err(AbxError::Xml(_))
+    ));
+}
