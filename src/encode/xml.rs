@@ -13,10 +13,6 @@ use crate::{
     CMD_CDSECT, CMD_COMMENT, CMD_DOCDECL, CMD_ENTITY_REF, CMD_PROCESSING_INSTRUCTION, CMD_TEXT,
 };
 
-fn utf8(bytes: &[u8]) -> Result<&str> {
-    std::str::from_utf8(bytes).map_err(|_| AbxError::InvalidUtf8)
-}
-
 fn xml_err(e: impl std::fmt::Display) -> AbxError {
     AbxError::Xml(e.to_string())
 }
@@ -27,14 +23,14 @@ fn write_start<W: Write>(
     checker: &mut LimitChecker,
 ) -> Result<()> {
     checker.open_element(start)?;
-    w.write_start_tag(utf8(start.name().as_ref())?)?;
+    w.write_start_tag(start.name().as_ref())?;
     for (attr, count) in start.attributes().zip(1u64..) {
         let attr = attr.map_err(xml_err)?;
         checker.attribute(count, attr.key.as_ref())?;
         let value = attr
             .normalized_value(XmlVersion::Implicit1_0)
             .map_err(xml_err)?;
-        w.write_string_attribute(utf8(attr.key.as_ref())?, &value)?;
+        w.write_string_attribute(attr.key.as_ref(), &value)?;
     }
     Ok(())
 }
@@ -142,23 +138,23 @@ fn convert<W: Write>(xml: &str, out: W, limits: &XmlToAbxLimits) -> Result<W> {
             XmlEvent::Start(start) => write_start(&mut w, &start, &mut checker)?,
             XmlEvent::Empty(start) => {
                 write_start(&mut w, &start, &mut checker)?;
-                w.write_end_tag(utf8(start.name().as_ref())?)?;
+                w.write_end_tag(start.name().as_ref())?;
                 checker.close_element();
             }
             XmlEvent::End(end) => {
-                w.write_end_tag(utf8(end.name().as_ref())?)?;
+                w.write_end_tag(end.name().as_ref())?;
                 checker.close_element();
             }
             XmlEvent::Text(text) => {
-                w.write_text_token(CMD_TEXT, &text.decode().map_err(xml_err)?)?;
+                w.write_text_token(CMD_TEXT, &text)?;
             }
             XmlEvent::GeneralRef(entity) => {
-                w.write_text_token(CMD_ENTITY_REF, &entity.decode().map_err(xml_err)?)?;
+                w.write_text_token(CMD_ENTITY_REF, &entity)?;
             }
-            XmlEvent::CData(cdata) => w.write_text_token(CMD_CDSECT, utf8(&cdata)?)?,
-            XmlEvent::Comment(comment) => w.write_text_token(CMD_COMMENT, utf8(&comment)?)?,
-            XmlEvent::PI(pi) => w.write_text_token(CMD_PROCESSING_INSTRUCTION, utf8(&pi)?)?,
-            XmlEvent::DocType(doctype) => w.write_text_token(CMD_DOCDECL, utf8(&doctype)?)?,
+            XmlEvent::CData(cdata) => w.write_text_token(CMD_CDSECT, &cdata)?,
+            XmlEvent::Comment(comment) => w.write_text_token(CMD_COMMENT, &comment)?,
+            XmlEvent::PI(pi) => w.write_text_token(CMD_PROCESSING_INSTRUCTION, &pi)?,
+            XmlEvent::DocType(doctype) => w.write_text_token(CMD_DOCDECL, &doctype)?,
             XmlEvent::Decl(_) => {}
             XmlEvent::Eof => break,
         }

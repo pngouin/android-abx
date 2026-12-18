@@ -112,7 +112,7 @@ impl<'a> LimitChecker<'a> {
         self.depth = self.depth.saturating_sub(1);
     }
 
-    pub(super) fn attribute(&self, count: u64, name: &[u8]) -> Result<()> {
+    pub(super) fn attribute(&self, count: u64, name: &str) -> Result<()> {
         check(
             Limit::AttributesPerElement,
             count,
@@ -121,7 +121,7 @@ impl<'a> LimitChecker<'a> {
         self.name(name)
     }
 
-    fn name(&self, name: &[u8]) -> Result<()> {
+    fn name(&self, name: &str) -> Result<()> {
         check(
             Limit::NameBytes,
             name.len() as u64,
