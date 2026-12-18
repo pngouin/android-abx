@@ -82,8 +82,8 @@ let limits = android_abx::XmlToAbxLimits::default()
 let bytes = android_abx::xml_to_abx_with_limits(&xml, Vec::new(), &limits)?;
 ```
 
-Reading ABX has no limits. In particular, deserializing a deeply nested document
-with `serde` overflows the stack. See the
+When reading ABX, deserializing with `serde` rejects elements nested more than
+128 levels deep. There is no other limit, so cap the input size. See the
 [crate docs](https://docs.rs/android-abx/latest/android_abx/#untrusted-input)
 for what each limit bounds, and [Design](docs/DESIGN.md#memory-use-of-the-xml-conversion)
 for measurements.

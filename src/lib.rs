@@ -72,14 +72,10 @@
 //! [`Event::EntityReference`], and one in an attribute value is an error. The DTD
 //! is copied as text and not processed.
 //!
-//! There are no limits when reading ABX. Cap the input size, and note that:
-//!
-//! - a start tag is returned as one [`Event`], with all its attributes in memory;
-//! - [`AbxStreamParser`] parses a start tag again each time it needs more data, so
-//!   the time for one tag grows with the square of its size. [`AbxParser`] does not;
-//! - deserializing with serde recurses for each nested element. A deeply nested
-//!   document overflows the stack, which aborts the process. Check the depth first
-//!   by counting [`Event::StartTag`] and [`Event::EndTag`].
+//! When reading ABX, deserializing with serde rejects elements nested more than 128
+//! levels deep, counted from the deserialized element. There is no other limit, so
+//! cap the input size. An event is returned whole: a start tag has all its
+//! attributes in memory, and deserializing an element holds all its content.
 //!
 //! # Deserializing with serde
 //!

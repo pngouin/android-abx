@@ -35,8 +35,8 @@ Both call one [`winnow`](https://docs.rs/winnow) grammar
 (`src/decode/grammar.rs`). `AbxParser` passes its slice, which winnow treats
 as complete input. `AbxStreamParser` wraps its buffered bytes in winnow's
 `Partial`, so running out of bytes returns `Incomplete` instead of an error;
-the parser then refills and parses the event again from its start. As a
-result, both parsers return the same events and the same errors for the same
+the parser then refills and parses the event again from its start, or from the
+first attribute it has not read yet for a start tag. As a result, both parsers return the same events and the same errors for the same
 bytes, and after an error both are left at the start of the failing event.
 
 Both types offer the same helpers: `to_xml`, `write_xml`, `find_attribute`,
