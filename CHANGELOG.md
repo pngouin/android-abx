@@ -4,6 +4,83 @@ All notable changes to this project are documented in this file, generated
 automatically from [Conventional Commits](https://www.conventionalcommits.org/)
 history by [git-cliff](https://git-cliff.org/).
 
+## [0.5.0] - 2026-12-18
+
+### Features
+
+- *(encode)* Write start tags and attributes without an Event
+
+- *(encode)* Convert XML into any Write without collecting attributes
+
+- *(encode)* Add limits checked during XML conversion
+
+
+### Bug Fixes
+
+- *(serde)* Limit nesting to 128 levels when deserializing
+
+
+### Performance
+
+- *(decode)* Parse large start tags in linear time when streaming
+
+- *(serde)* Group child elements by name in linear time
+
+
+### Documentation
+
+- *(changelog)* Update CHANGELOG.md for v0.4.0
+
+- Split README into design, AOSP verification, benchmarks and contributing docs
+
+- Describe memory use and limits for untrusted input
+
+- Update the limits that apply when reading ABX
+
+
+### Testing
+
+- *(encode)* Pin xml_to_abx output to 0.4.0 bytes
+
+- *(encode)* Check peak memory of XML conversion on hostile documents
+
+- *(fuzz)* Add a cargo-fuzz target for XML conversion with limits
+
+- *(encode)* Check custom entities in attribute values are rejected
+
+
+### Miscellaneous Tasks
+
+- *(deps)* Bump Swatinem/rust-cache from 2.9.2 to 2.9.3
+
+- *(deps)* Bump Swatinem/rust-cache from 2.9.2 to 2.9.3
+
+- *(deps)* Bump smol_str from 0.3.6 to 0.3.7
+
+- *(deps)* Bump smol_str from 0.3.6 to 0.3.7
+
+- *(deps)* Bump winnow from 1.0.4 to 1.0.5
+
+- *(deps)* Bump winnow from 1.0.4 to 1.0.5
+
+- *(deps)* Bump softprops/action-gh-release from 3.0.3 to 3.0.6
+
+- *(deps)* Bump softprops/action-gh-release from 3.0.3 to 3.0.6
+
+- *(deps)* Bump serde from 1.0.229 to 1.0.230
+
+- *(deps)* Bump serde from 1.0.229 to 1.0.230
+
+- *(deps)* Bump quick-xml from 0.41.0 to 0.42.0
+
+- *(release)* V0.5.0
+
+
+### Other
+
+- Raise MSRV to 1.89 and update lockfile
+
+
 ## [0.4.0] - 2026-10-08
 
 ### Features
