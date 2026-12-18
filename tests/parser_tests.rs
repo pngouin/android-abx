@@ -1,6 +1,6 @@
 #![allow(clippy::approx_constant)]
 
-use android_abx::{AbxParser, AttributeValue, Event};
+use android_abx::{AbxError, AbxParser, AttributeValue, Event};
 
 mod common;
 use common::*;
@@ -859,4 +859,57 @@ fn truncation_errors_name_what_was_being_read() {
         err.as_deref(),
         Some("unexpected end of input while reading primitive")
     );
+}
+
+#[test]
+fn stream_resumes_a_start_tag_after_an_io_error() {
+    struct FailsAt<'a> {
+        data: &'a [u8],
+        pos: usize,
+        fail_at: Option<usize>,
+    }
+    impl Read for FailsAt<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.fail_at == Some(self.pos) {
+                self.fail_at = None;
+                return Err(std::io::ErrorKind::WouldBlock.into());
+            }
+            let Some(&byte) = self.data.get(self.pos) else {
+                return Ok(0);
+            };
+            buf[0] = byte;
+            self.pos += 1;
+            Ok(1)
+        }
+    }
+
+    let data = document(&[
+        start_tag("root"),
+        attr_string("first", "a"),
+        attr_int("second", 2),
+        attr_string("third", "c"),
+        end_tag("root"),
+    ]);
+    let expected = AbxParser::new(&data).unwrap().collect_events().unwrap();
+
+    for fail_at in 4..=data.len() {
+        let mut parser = AbxStreamParser::new(FailsAt {
+            data: &data,
+            pos: 0,
+            fail_at: Some(fail_at),
+        })
+        .unwrap();
+        let mut events = Vec::new();
+        let mut errors = 0;
+        loop {
+            match parser.next_event() {
+                Ok(Some(ev)) => events.push(ev),
+                Ok(None) => break,
+                Err(AbxError::Io(_)) => errors += 1,
+                Err(e) => panic!("{fail_at}: {e}"),
+            }
+        }
+        assert_eq!(events, expected, "{fail_at}");
+        assert_eq!(errors, 1, "{fail_at}");
+    }
 }

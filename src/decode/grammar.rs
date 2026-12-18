@@ -116,11 +116,74 @@ fn text<'i, I: AbxInput<'i>>(i: &mut I, type_nibble: u8) -> PResult<String> {
     }
 }
 
+/// A start tag whose next attribute is not fully buffered yet.
+pub(crate) struct PartialTag {
+    name: InternedStr,
+    attributes: Vec<Attribute>,
+}
+
+fn attribute<'i, I: AbxInput<'i>>(
+    i: &mut I,
+    pool: &mut Vec<InternedStr>,
+) -> PResult<Option<Attribute>> {
+    let token = match i.peek_token() {
+        Some(t) if t & 0x0F == CMD_ATTRIBUTE => t,
+        Some(_) => return Ok(None),
+        None if i.is_partial() => return Err(ErrMode::Incomplete(Needed::new(1))),
+        None => return Ok(None),
+    };
+    i.next_token();
+    let name = interned(i, pool)?;
+    let value = attr_value(i, pool, token & 0xF0)?;
+    Ok(Some(Attribute { name, value }))
+}
+
+fn start_tag<'i, I: AbxInput<'i>>(
+    i: &mut I,
+    pool: &mut Vec<InternedStr>,
+    mut tag: PartialTag,
+    partial: &mut Option<PartialTag>,
+) -> PResult<Event> {
+    loop {
+        let start = i.checkpoint();
+        let pool_len = pool.len();
+        match attribute(i, pool) {
+            Ok(Some(attribute)) => tag.attributes.push(attribute),
+            Ok(None) => {
+                return Ok(Event::StartTag {
+                    name: tag.name,
+                    attributes: tag.attributes,
+                });
+            }
+            Err(e) => {
+                if matches!(e, ErrMode::Incomplete(_)) {
+                    i.reset(&start);
+                    pool.truncate(pool_len);
+                    *partial = Some(tag);
+                }
+                return Err(e);
+            }
+        }
+    }
+}
+
 /// Parses one event. The caller handles end of input before calling this.
 ///
 /// On a partial input, a trailing attribute-less start tag reports
 /// `Incomplete` until more bytes or EOF decide whether an attribute follows.
-pub(crate) fn event<'i, I: AbxInput<'i>>(i: &mut I, pool: &mut Vec<InternedStr>) -> PResult<Event> {
+///
+/// When a start tag is `Incomplete`, `partial` holds what was parsed and `i` is
+/// left after it: call again from there, with the same `partial`, to resume.
+/// For any other `Incomplete`, `partial` is `None` and the event starts over.
+pub(crate) fn event<'i, I: AbxInput<'i>>(
+    i: &mut I,
+    pool: &mut Vec<InternedStr>,
+    partial: &mut Option<PartialTag>,
+) -> PResult<Event> {
+    if let Some(tag) = partial.take() {
+        return start_tag(i, pool, tag, partial);
+    }
+
     let token = be_u8(i)?;
     let type_nibble = token & 0xF0;
 
@@ -128,21 +191,11 @@ pub(crate) fn event<'i, I: AbxInput<'i>>(i: &mut I, pool: &mut Vec<InternedStr>)
         CMD_START_DOCUMENT => Event::StartDocument,
         CMD_END_DOCUMENT => Event::EndDocument,
         CMD_START_TAG => {
-            let name = interned(i, pool)?;
-            let mut attributes = Vec::with_capacity(4);
-            loop {
-                let next = match i.peek_token() {
-                    Some(t) if t & 0x0F == CMD_ATTRIBUTE => t,
-                    Some(_) => break,
-                    None if i.is_partial() => return Err(ErrMode::Incomplete(Needed::new(1))),
-                    None => break,
-                };
-                i.next_token();
-                let name = interned(i, pool)?;
-                let value = attr_value(i, pool, next & 0xF0)?;
-                attributes.push(Attribute { name, value });
-            }
-            Event::StartTag { name, attributes }
+            let tag = PartialTag {
+                name: interned(i, pool)?,
+                attributes: Vec::with_capacity(4),
+            };
+            return start_tag(i, pool, tag, partial);
         }
         CMD_END_TAG => Event::EndTag {
             name: interned(i, pool)?,

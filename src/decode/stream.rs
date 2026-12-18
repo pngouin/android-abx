@@ -127,22 +127,26 @@ impl<R: Read> AbxStreamParser<R> {
         result.map(Some)
     }
 
-    /// Parses one event from the buffer, refilling and retrying from its start on `Incomplete`.
+    /// Parses one event from the buffer, refilling on `Incomplete`. A start tag resumes after its
+    /// last complete attribute, any other event from its start.
     fn parse_event(&mut self) -> Result<Event> {
+        let mut partial = None;
+        let mut parsed = 0;
         loop {
-            let window = &self.buf[self.pos..self.len];
+            let window = &self.buf[self.pos + parsed..self.len];
             let mut input = Partial::new(window);
             if self.eof {
                 let _ = input.complete();
             }
-            let pool_len = self.pool.len();
-            match grammar::event(&mut input, &mut self.pool) {
+            match grammar::event(&mut input, &mut self.pool, &mut partial) {
                 Ok(ev) => {
-                    self.pos += input.offset_from(&Partial::new(window));
+                    self.pos += parsed + input.offset_from(&Partial::new(window));
                     return Ok(ev);
                 }
                 Err(ErrMode::Incomplete(needed)) => {
-                    self.pool.truncate(pool_len);
+                    if partial.is_some() {
+                        parsed += input.offset_from(&Partial::new(window));
+                    }
                     let more = match needed {
                         Needed::Size(n) => n.get(),
                         Needed::Unknown => 1,

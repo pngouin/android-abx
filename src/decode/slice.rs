@@ -78,7 +78,7 @@ impl<'a> AbxParser<'a> {
         }
         let mut input = self.rest;
         let pool_len = self.pool.len();
-        match grammar::event(&mut input, &mut self.pool) {
+        match grammar::event(&mut input, &mut self.pool, &mut None) {
             Ok(ev) => {
                 self.rest = input;
                 Ok(Some(ev))

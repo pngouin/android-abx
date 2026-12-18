@@ -1,4 +1,4 @@
-//! Peak heap and allocation count of the XML conversion on hostile documents.
+//! Peak heap and allocation count on hostile documents.
 //!
 //! `cargo test --release --features xml --test memory -- --report 32` prints the
 //! figures for 32 MiB documents without checking them.
@@ -9,7 +9,9 @@ use std::io::sink;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
-use android_abx::{AbxError, Limit, XmlToAbxLimits, xml_to_abx, xml_to_abx_with_limits};
+use android_abx::{
+    AbxError, AbxStreamParser, Limit, XmlToAbxLimits, xml_to_abx, xml_to_abx_with_limits,
+};
 
 struct Counting;
 
@@ -125,6 +127,29 @@ const BUDGETS: &[(&str, &str, usize)] = &[
 ];
 const MAX_ALLOCS: usize = 1000;
 
+// One allocation per name and one per value, plus buffer growth: attributes must not be
+// parsed again after each refill.
+fn check_large_tag_decoding() -> bool {
+    let xml = generate("attrvals", MIB);
+    let attributes = xml.matches('=').count();
+    let data = xml_to_abx(&xml).unwrap();
+
+    ALLOCS.store(0, Relaxed);
+    let mut parser = AbxStreamParser::new(data.as_slice()).unwrap();
+    while parser.next_event().unwrap().is_some() {}
+    let allocs = ALLOCS.load(Relaxed);
+
+    println!(
+        "decode\tattrvals\t{}\t{attributes} attributes\t{allocs}",
+        data.len()
+    );
+    let ok = allocs <= 2 * attributes + MAX_ALLOCS;
+    if !ok {
+        eprintln!("decode attrvals: {allocs} allocations for {attributes} attributes");
+    }
+    ok
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip_while(|a| a != "--report").skip(1);
     let report: Option<usize> = args.next().map(|mib| mib.parse().expect("size in MiB"));
@@ -166,6 +191,7 @@ fn main() -> ExitCode {
             failed = true;
         }
     }
+    failed |= !check_large_tag_decoding();
     if failed {
         ExitCode::FAILURE
     } else {
