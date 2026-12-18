@@ -157,10 +157,10 @@ impl<W: Write> LimitedWriter<W> {
 
 impl<W: Write> Write for LimitedWriter<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if let Some(max) = self.max {
-            if buf.len() as u64 > max - self.written {
-                return Err(io::Error::other(OutputLimitExceeded(max)));
-            }
+        if let Some(max) = self.max
+            && buf.len() as u64 > max - self.written
+        {
+            return Err(io::Error::other(OutputLimitExceeded(max)));
         }
         let n = self.inner.write(buf)?;
         self.written += n as u64;
@@ -173,13 +173,13 @@ impl<W: Write> Write for LimitedWriter<W> {
 }
 
 pub(super) fn output_limit_error(e: AbxError) -> AbxError {
-    if let AbxError::Io(io) = &e {
-        if let Some(OutputLimitExceeded(max)) = io.get_ref().and_then(|e| e.downcast_ref()) {
-            return AbxError::LimitExceeded {
-                limit: Limit::OutputBytes,
-                max: *max,
-            };
-        }
+    if let AbxError::Io(io) = &e
+        && let Some(OutputLimitExceeded(max)) = io.get_ref().and_then(|e| e.downcast_ref())
+    {
+        return AbxError::LimitExceeded {
+            limit: Limit::OutputBytes,
+            max: *max,
+        };
     }
     e
 }
