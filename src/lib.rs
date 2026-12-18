@@ -104,9 +104,9 @@ pub use decode::stream::AbxStreamParser;
 pub use decode::{AbxParser, AbxParserOwned};
 
 mod encode;
-#[cfg(feature = "xml")]
-pub use encode::xml_to_abx;
 pub use encode::{AbxWriter, events_to_abx};
+#[cfg(feature = "xml")]
+pub use encode::{xml_to_abx, xml_to_abx_into};
 
 #[cfg(feature = "serde")]
 mod de;

@@ -4,7 +4,7 @@ pub use writer::AbxWriter;
 #[cfg(feature = "xml")]
 mod xml;
 #[cfg(feature = "xml")]
-pub use xml::xml_to_abx;
+pub use xml::{xml_to_abx, xml_to_abx_into};
 
 use crate::{Event, Result};
 

@@ -245,5 +245,8 @@ const GOLDEN: [(&str, &str, &[u8]); 6] = golden![
 fn output_is_identical_to_0_4_0() {
     for (name, xml, expected) in GOLDEN {
         assert_eq!(android_abx::xml_to_abx(xml).unwrap(), expected, "{name}");
+        let mut out = Vec::new();
+        android_abx::xml_to_abx_into(xml, &mut out).unwrap();
+        assert_eq!(out, expected, "{name}");
     }
 }
