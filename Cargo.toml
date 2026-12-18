@@ -10,7 +10,7 @@ homepage = "https://github.com/pngouin/android-abx"
 documentation = "https://docs.rs/android-abx"
 keywords = ["android", "xml", "binary", "parser", "serialization"]
 categories = ["parser-implementations", "encoding"]
-exclude = ["tests/fixtures/aosp_verify/", "cliff.toml"]
+exclude = ["tests/fixtures/aosp_verify/", "cliff.toml", "fuzz/"]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -34,8 +34,10 @@ default = []
 serde = ["dep:serde"]
 xml = ["dep:quick-xml"]
 
+[profile.test]
+opt-level = 1
+
 [lints.rust]
-unsafe_code = "forbid"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docsrs)"] }
 
 [lints.clippy]
@@ -61,6 +63,11 @@ required-features = ["serde"]
 name = "serde_root"
 path = "examples/serde_root.rs"
 required-features = ["serde"]
+
+[[test]]
+name = "memory"
+harness = false
+required-features = ["xml"]
 
 [[bench]]
 name = "parsing"

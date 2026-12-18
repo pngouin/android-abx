@@ -78,6 +78,7 @@
 //! - `serde`: serde deserialization.
 //! - `xml`: `xml_to_abx`, to encode XML text.
 
+#![forbid(unsafe_code)]
 #![warn(missing_docs)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
