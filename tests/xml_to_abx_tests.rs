@@ -220,3 +220,30 @@ fn special_chars_fixture_decodes_entities_consistently() {
     assert!(full_xml.contains(r#"title="Tom &amp; Jerry &lt;3&gt;""#));
     assert!(full_xml.contains(r#">Use &quot;quotes&quot; &amp; &apos;apostrophes&apos; safely<"#));
 }
+
+macro_rules! golden {
+    ($($name:literal: $xml:literal),* $(,)?) => {
+        [$((
+            $name,
+            include_str!(concat!("fixtures/", $xml)),
+            include_bytes!(concat!("fixtures/xml_to_abx_0_4_0/", $name, ".abx")).as_slice(),
+        )),*]
+    };
+}
+
+// ABX bytes written by android-abx 0.4.0.
+const GOLDEN: [(&str, &str, &[u8]); 6] = golden![
+    "booleans": "booleans.xml",
+    "nested_permissions": "nested_permissions.xml",
+    "repeated_strings": "repeated_strings.xml",
+    "simple_pkg": "simple_pkg.xml",
+    "special_chars": "special_chars.xml",
+    "mixed": "xml_to_abx_0_4_0/mixed.xml",
+];
+
+#[test]
+fn output_is_identical_to_0_4_0() {
+    for (name, xml, expected) in GOLDEN {
+        assert_eq!(android_abx::xml_to_abx(xml).unwrap(), expected, "{name}");
+    }
+}
