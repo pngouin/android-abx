@@ -39,7 +39,8 @@
 //! # Encoding
 //!
 //! [`AbxWriter`] and [`events_to_abx`] encode [`Event`]s back to ABX. With the
-//! `xml` feature, `xml_to_abx` encodes XML text.
+//! `xml` feature, `xml_to_abx` encodes XML text and `xml_to_abx_into` writes the
+//! result to any [`Write`](std::io::Write).
 //!
 //! ```
 //! use android_abx::{AbxParser, events_to_abx};
@@ -49,6 +50,36 @@
 //! assert_eq!(events_to_abx(&events)?, data);
 //! # Ok::<(), android_abx::AbxError>(())
 //! ```
+//!
+//! # Untrusted input
+//!
+//! With the `xml` feature, use `xml_to_abx_with_limits` for XML you do not trust.
+//! `xml_to_abx` and `xml_to_abx_into` have no limit. The XML text itself is always
+//! in memory, so cap its size first. What each limit bounds:
+//!
+//! | Limit | Bounds |
+//! |---|---|
+//! | `max_attributes_per_element` | The check for duplicate attributes: about 4 times the input for one start tag full of attributes |
+//! | `max_depth` | The stack of open tags: about 6 times the input for nested `<a>` |
+//! | `max_name_bytes` | The names kept for interning: at most 65,535 distinct names, of any length |
+//! | `max_output_bytes` | The output, up to about 3 times the input. A `Vec` can briefly need 3 times its size while it grows |
+//! | `max_elements` | The number of tags, for the program that reads the output |
+//!
+//! With every limit set, what remains is the copy of one attribute value that
+//! contains entities, which is never larger than the input.
+//!
+//! Entities declared in a DTD are never expanded: a reference in text stays an
+//! [`Event::EntityReference`], and one in an attribute value is an error. The DTD
+//! is copied as text and not processed.
+//!
+//! There are no limits when reading ABX. Cap the input size, and note that:
+//!
+//! - a start tag is returned as one [`Event`], with all its attributes in memory;
+//! - [`AbxStreamParser`] parses a start tag again each time it needs more data, so
+//!   the time for one tag grows with the square of its size. [`AbxParser`] does not;
+//! - deserializing with serde recurses for each nested element. A deeply nested
+//!   document overflows the stack, which aborts the process. Check the depth first
+//!   by counting [`Event::StartTag`] and [`Event::EndTag`].
 //!
 //! # Deserializing with serde
 //!
@@ -76,7 +107,8 @@
 //! # Feature flags
 //!
 //! - `serde`: serde deserialization.
-//! - `xml`: `xml_to_abx`, to encode XML text.
+//! - `xml`: `xml_to_abx`, `xml_to_abx_into` and `xml_to_abx_with_limits`, to encode
+//!   XML text.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

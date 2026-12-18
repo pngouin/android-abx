@@ -48,12 +48,37 @@ and, with `serde`, `deserialize_next` and `deserialize_all`.
 
 `AbxWriter<W: Write>` encodes `Event`s. `events_to_abx` is a wrapper that
 writes to a `Vec<u8>`, and `xml_to_abx` (feature `xml`) parses XML text with
-`quick-xml` and feeds the writer.
+`quick-xml` and feeds the writer. Attributes are written as `quick-xml` yields
+them, so a start tag is never held in memory as an `Event`.
 
 The writer interns tag and attribute names, never attribute values, like
 AOSP's `attribute()`. AOSP's `attributeInterned()` has no equivalent here.
 Text events are always written with `TYPE_STRING`, even when empty, because
 AOSP's `BinaryXmlPullParser` cannot read back a `TYPE_NULL` text token.
+
+### Memory use of the XML conversion
+
+Peak heap during the call, for hostile 32 MiB documents, from `tests/memory.rs`.
+Old and new blocks of a `realloc` are both counted.
+
+| Document | To a `Vec` | To `std::io::sink()` | With `max_output_bytes` = 1 MiB |
+|---|---|---|---|
+| `<a/>` repeated | 100.7 MB | 136 B | 1.6 MB |
+| `<a></a>` repeated | 50.3 MB | 136 B | 1.6 MB |
+| One tag, 2.9 million attributes | 211.4 MB | 144.3 MB | 11.3 MB |
+| 3.2 million distinct tag names | 207.2 MB | 8.1 MB | 9.1 MB |
+| `<a>` nested 11 million deep | 243.3 MB | 209.7 MB | 7.6 MB |
+
+The second column is the memory of the conversion itself:
+
+- attributes: 138.4 MB is `quick-xml`'s check for duplicate attributes. With
+  `max_attributes_per_element` = 1000 the peak is 0.2 MB;
+- nesting: all of it is `quick-xml`'s stack of open tags. With `max_depth` = 100
+  the peak is 1.7 kB;
+- names: this is the intern pool, which stops growing at 65,535 names. It is
+  bounded in entries, not bytes, so longer names take more.
+
+The rest of the first column is the output `Vec` growing by doubling.
 
 ## Interned names
 

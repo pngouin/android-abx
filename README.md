@@ -59,6 +59,8 @@ Encode XML text to ABX (`xml` feature):
 let bytes = android_abx::xml_to_abx(&xml)?;
 ```
 
+Use `xml_to_abx_into` to write to a file or any other `Write`.
+
 `xml_to_abx` writes every attribute as a string, like AOSP's `attribute()`.
 For typed values (`Int`, `Boolean`, ...), build `Event`s and call
 `events_to_abx`.
@@ -66,11 +68,32 @@ For typed values (`Int`, `Boolean`, ...), build `Event`s and call
 More complete programs are in [`examples/`](examples/): `abx2xml`,
 `xml2abx`, `serde_pkgs`, `serde_root`.
 
+## Untrusted input
+
+`xml_to_abx` has no limits: a hostile document can need several times its own
+size in memory. Cap the input size, then set limits for the conversion:
+
+```rust
+let limits = android_abx::XmlToAbxLimits::default()
+    .max_attributes_per_element(1_000)
+    .max_depth(100)
+    .max_name_bytes(1_000)
+    .max_output_bytes(16 * 1024 * 1024);
+let bytes = android_abx::xml_to_abx_with_limits(&xml, Vec::new(), &limits)?;
+```
+
+Reading ABX has no limits. In particular, deserializing a deeply nested document
+with `serde` overflows the stack. See the
+[crate docs](https://docs.rs/android-abx/latest/android_abx/#untrusted-input)
+for what each limit bounds, and [Design](docs/DESIGN.md#memory-use-of-the-xml-conversion)
+for measurements.
+
 ## Feature flags
 
 - `serde`: `serde::Deserialize` support (`from_slice`, `from_reader`,
   `from_file`, `deserialize_next`, `deserialize_all`, `deserialize_iter`).
-- `xml`: `xml_to_abx`, using `quick-xml`. `AbxWriter` and `events_to_abx`
+- `xml`: `xml_to_abx`, `xml_to_abx_into` and `xml_to_abx_with_limits`, using
+  `quick-xml`. `AbxWriter` and `events_to_abx`
   are always available.
 
 ## Compatibility
