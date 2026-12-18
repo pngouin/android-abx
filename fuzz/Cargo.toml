@@ -1,0 +1,21 @@
+[package]
+name = "android-abx-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+android-abx = { path = "..", features = ["xml"] }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "xml_to_abx_with_limits"
+path = "fuzz_targets/xml_to_abx_with_limits.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
