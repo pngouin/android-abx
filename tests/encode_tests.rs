@@ -421,3 +421,36 @@ fn writer_gracefully_degrades_past_interned_pool_limit() {
         }
     );
 }
+
+#[test]
+fn streamed_start_tag_matches_write_event() {
+    let attributes = vec![
+        Attribute {
+            name: "name".into(),
+            value: AttributeValue::String("com.example".into()),
+        },
+        Attribute {
+            name: "version".into(),
+            value: AttributeValue::Int(3),
+        },
+        Attribute {
+            name: "name2".into(),
+            value: AttributeValue::String(String::new()),
+        },
+    ];
+
+    let mut streamed = AbxWriter::new(Vec::new()).unwrap();
+    streamed.write_start_tag("pkg").unwrap();
+    streamed
+        .write_string_attribute("name", "com.example")
+        .unwrap();
+    streamed.write_attribute(&attributes[1]).unwrap();
+    streamed.write_string_attribute("name2", "").unwrap();
+
+    let expected = android_abx::events_to_abx(&[Event::StartTag {
+        name: "pkg".into(),
+        attributes,
+    }])
+    .unwrap();
+    assert_eq!(streamed.into_inner(), expected);
+}

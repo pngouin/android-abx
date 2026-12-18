@@ -32,14 +32,14 @@ impl InternedPool {
         }
     }
 
-    fn find(&self, s: &InternedStr) -> Option<u16> {
+    fn find(&self, s: &str) -> Option<u16> {
         match &self.index {
             Some(index) => index.get(s).copied(),
             None => self.names.iter().position(|n| n == s).map(|i| i as u16),
         }
     }
 
-    fn write(&mut self, out: &mut impl Write, s: &InternedStr) -> Result<()> {
+    fn write(&mut self, out: &mut impl Write, s: &str) -> Result<()> {
         if let Some(idx) = self.find(s) {
             out.write_all(&idx.to_be_bytes())?;
         } else {
@@ -49,9 +49,10 @@ impl InternedPool {
             // Past 0xFFFE entries, stop caching (AOSP `writeInternedUTF`).
             if self.names.len() < INTERNED_NEW as usize {
                 let idx = self.names.len() as u16;
-                self.names.push(s.clone());
+                let name = InternedStr::from(s);
+                self.names.push(name.clone());
                 if let Some(index) = &mut self.index {
-                    index.insert(s.clone(), idx);
+                    index.insert(name, idx);
                 } else if self.names.len() > LINEAR_SCAN_LIMIT {
                     self.index = Some(self.names.iter().cloned().zip(0u16..).collect());
                 }
@@ -137,18 +138,12 @@ impl<W: Write> AbxWriter<W> {
             Event::StartDocument => self.writer.write_all(&[CMD_START_DOCUMENT | TYPE_NULL])?,
             Event::EndDocument => self.writer.write_all(&[CMD_END_DOCUMENT | TYPE_NULL])?,
             Event::StartTag { name, attributes } => {
-                self.writer
-                    .write_all(&[TYPE_STRING_INTERNED | CMD_START_TAG])?;
-                self.pool.write(&mut self.writer, name)?;
+                self.write_start_tag(name)?;
                 for attr in attributes {
                     self.write_attribute(attr)?;
                 }
             }
-            Event::EndTag { name } => {
-                self.writer
-                    .write_all(&[TYPE_STRING_INTERNED | CMD_END_TAG])?;
-                self.pool.write(&mut self.writer, name)?;
-            }
+            Event::EndTag { name } => self.write_end_tag(name)?,
             Event::Text(s) => self.write_text_token(CMD_TEXT, s)?,
             Event::CdataSection(s) => self.write_text_token(CMD_CDSECT, s)?,
             Event::Comment(s) => self.write_text_token(CMD_COMMENT, s)?,
@@ -162,14 +157,77 @@ impl<W: Write> AbxWriter<W> {
         Ok(())
     }
 
+    /// Writes a start tag without its attributes.
+    ///
+    /// Write the attributes next, with [`write_attribute`](Self::write_attribute)
+    /// or [`write_string_attribute`](Self::write_string_attribute), before any other
+    /// event. The output is the same as writing one [`Event::StartTag`], without
+    /// collecting the attributes first.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`write_event`](Self::write_event).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use android_abx::{AbxWriter, Attribute, AttributeValue, Event};
+    ///
+    /// let mut writer = AbxWriter::new(Vec::new())?;
+    /// writer.write_start_tag("pkg")?;
+    /// writer.write_string_attribute("name", "com.example")?;
+    /// writer.write_attribute(&Attribute {
+    ///     name: "version".into(),
+    ///     value: AttributeValue::Int(3),
+    /// })?;
+    /// writer.write_event(&Event::EndTag { name: "pkg".into() })?;
+    ///
+    /// let xml = android_abx::abx_to_xml(&writer.into_inner())?;
+    /// assert!(xml.ends_with(r#"<pkg name="com.example" version="3"></pkg>"#));
+    /// # Ok::<(), android_abx::AbxError>(())
+    /// ```
+    pub fn write_start_tag(&mut self, name: &str) -> Result<()> {
+        self.write_name(TYPE_STRING_INTERNED | CMD_START_TAG, name)
+    }
+
+    pub(super) fn write_end_tag(&mut self, name: &str) -> Result<()> {
+        self.write_name(TYPE_STRING_INTERNED | CMD_END_TAG, name)
+    }
+
+    fn write_name(&mut self, token: u8, name: &str) -> Result<()> {
+        self.writer.write_all(&[token])?;
+        self.pool.write(&mut self.writer, name)
+    }
+
     // Always TYPE_STRING: AOSP's parser misreads TYPE_NULL text tokens.
-    fn write_text_token(&mut self, cmd: u8, s: &str) -> Result<()> {
+    pub(super) fn write_text_token(&mut self, cmd: u8, s: &str) -> Result<()> {
         self.writer.write_all(&[TYPE_STRING | cmd])?;
         write_utf(&mut self.writer, s)?;
         Ok(())
     }
 
-    fn write_attribute(&mut self, attr: &Attribute) -> Result<()> {
+    /// Writes a string attribute of the current start tag.
+    ///
+    /// Same output as [`write_attribute`](Self::write_attribute) with an
+    /// [`AttributeValue::String`], without needing owned strings.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`write_event`](Self::write_event).
+    pub fn write_string_attribute(&mut self, name: &str, value: &str) -> Result<()> {
+        self.write_name(TYPE_STRING | CMD_ATTRIBUTE, name)?;
+        write_utf(&mut self.writer, value)
+    }
+
+    /// Writes one attribute of the current start tag.
+    ///
+    /// Must follow [`write_start_tag`](Self::write_start_tag) or another attribute;
+    /// the writer does not check this.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`write_event`](Self::write_event).
+    pub fn write_attribute(&mut self, attr: &Attribute) -> Result<()> {
         let type_nibble = match &attr.value {
             AttributeValue::Null => TYPE_NULL,
             AttributeValue::String(_) => TYPE_STRING,
@@ -184,8 +242,7 @@ impl<W: Write> AbxWriter<W> {
             AttributeValue::Boolean(true) => TYPE_BOOLEAN_TRUE,
             AttributeValue::Boolean(false) => TYPE_BOOLEAN_FALSE,
         };
-        self.writer.write_all(&[type_nibble | CMD_ATTRIBUTE])?;
-        self.pool.write(&mut self.writer, &attr.name)?;
+        self.write_name(type_nibble | CMD_ATTRIBUTE, &attr.name)?;
         match &attr.value {
             AttributeValue::Null | AttributeValue::Boolean(_) => {}
             AttributeValue::String(s) => write_utf(&mut self.writer, s)?,
