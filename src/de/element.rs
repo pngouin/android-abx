@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::de::{DeserializeSeed, Deserializer, MapAccess, Visitor};
 
@@ -109,20 +109,34 @@ impl<'de> Deserializer<'de> for ElementDeserializer<'de> {
     }
 }
 
+// Linear scan below this many child names, `HashMap` above.
+const LINEAR_SCAN_LIMIT: usize = 32;
+
 // Group by name in first-seen order; drop names shadowed by an attribute.
 fn group_children<'de>(
     children: &'de [(InternedStr, ElementData)],
     attr_names: &HashSet<&str>,
 ) -> Vec<(&'de str, Vec<&'de ElementData>)> {
     let mut groups: Vec<(&'de str, Vec<&'de ElementData>)> = Vec::new();
+    let mut index: Option<HashMap<&str, usize>> = None;
     for (name, data) in children {
         let name = name.as_str();
         if attr_names.contains(name) {
             continue;
         }
-        match groups.iter_mut().find(|(n, _)| *n == name) {
-            Some((_, items)) => items.push(data),
-            None => groups.push((name, vec![data])),
+        let found = match &index {
+            Some(index) => index.get(name).copied(),
+            None => groups.iter().position(|(n, _)| *n == name),
+        };
+        if let Some(i) = found {
+            groups[i].1.push(data);
+            continue;
+        }
+        groups.push((name, vec![data]));
+        if let Some(index) = &mut index {
+            index.insert(name, groups.len() - 1);
+        } else if groups.len() > LINEAR_SCAN_LIMIT {
+            index = Some(groups.iter().map(|(n, _)| *n).zip(0..).collect());
         }
     }
     groups

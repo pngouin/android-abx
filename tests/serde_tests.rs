@@ -847,3 +847,59 @@ fn deserialize_iter_continues_after_a_too_deep_element() {
     assert_eq!(records.next().unwrap().unwrap().id, 7);
     assert!(records.next().is_none());
 }
+
+#[test]
+fn many_distinct_child_names_keep_order_and_values() {
+    struct Pairs(Vec<(String, Vec<String>)>);
+    impl<'de> Deserialize<'de> for Pairs {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            struct PairsVisitor;
+            impl<'de> serde::de::Visitor<'de> for PairsVisitor {
+                type Value = Pairs;
+                fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                    f.write_str("a map")
+                }
+                fn visit_map<A: serde::de::MapAccess<'de>>(
+                    self,
+                    mut map: A,
+                ) -> Result<Pairs, A::Error> {
+                    let mut pairs = Vec::new();
+                    while let Some(key) = map.next_key()? {
+                        if key == "shadowed" {
+                            pairs.push((key, vec![map.next_value()?]));
+                        } else {
+                            pairs.push((key, map.next_value()?));
+                        }
+                    }
+                    Ok(Pairs(pairs))
+                }
+            }
+            d.deserialize_map(PairsVisitor)
+        }
+    }
+
+    for count in [1, 5, 31, 32, 33, 34, 200] {
+        let mut body = start_tag("root");
+        body.extend(attr_string("shadowed", "attribute"));
+        for round in 0..3 {
+            for i in 0..count {
+                let name = format!("n{i}");
+                body.extend(start_tag(&name));
+                body.extend(text(&format!("{round}.{i}")));
+                body.extend(end_tag(&name));
+            }
+            body.extend(start_tag("shadowed"));
+            body.extend(text("child"));
+            body.extend(end_tag("shadowed"));
+        }
+        body.extend(end_tag("root"));
+
+        let mut expected = vec![("shadowed".to_string(), vec!["attribute".to_string()])];
+        expected.extend((0..count).map(|i| {
+            let values = (0..3).map(|round| format!("{round}.{i}")).collect();
+            (format!("n{i}"), values)
+        }));
+        let Pairs(pairs) = android_abx::from_slice(&document(&[body])).unwrap();
+        assert_eq!(pairs, expected, "{count}");
+    }
+}
