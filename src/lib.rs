@@ -82,7 +82,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod error;
-pub use error::{AbxError, Result};
+pub use error::{AbxError, Limit, Result};
 
 mod wire;
 pub use wire::MAGIC;
@@ -106,7 +106,7 @@ pub use decode::{AbxParser, AbxParserOwned};
 mod encode;
 pub use encode::{AbxWriter, events_to_abx};
 #[cfg(feature = "xml")]
-pub use encode::{xml_to_abx, xml_to_abx_into};
+pub use encode::{XmlToAbxLimits, xml_to_abx, xml_to_abx_into, xml_to_abx_with_limits};
 
 #[cfg(feature = "serde")]
 mod de;

@@ -2,9 +2,13 @@ mod writer;
 pub use writer::AbxWriter;
 
 #[cfg(feature = "xml")]
+mod limits;
+#[cfg(feature = "xml")]
+pub use limits::XmlToAbxLimits;
+#[cfg(feature = "xml")]
 mod xml;
 #[cfg(feature = "xml")]
-pub use xml::{xml_to_abx, xml_to_abx_into};
+pub use xml::{xml_to_abx, xml_to_abx_into, xml_to_abx_with_limits};
 
 use crate::{Event, Result};
 

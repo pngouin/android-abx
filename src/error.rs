@@ -1,5 +1,6 @@
 /// The error type for every fallible operation in this crate.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum AbxError {
     /// The input does not start with [`MAGIC`](crate::MAGIC).
     #[error("invalid magic header: expected {expected:?}, got {actual:?}")]
@@ -44,6 +45,42 @@ pub enum AbxError {
     /// The XML text passed to `xml_to_abx` is malformed.
     #[error("XML parse error: {0}")]
     Xml(String),
+    /// The document exceeds a limit set by the caller.
+    #[error("limit exceeded: more than {max} {limit}")]
+    LimitExceeded {
+        /// The limit that was exceeded.
+        limit: Limit,
+        /// The maximum that was set.
+        max: u64,
+    },
+}
+
+/// The limit named by [`AbxError::LimitExceeded`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Limit {
+    /// Number of elements in the document.
+    Elements,
+    /// Number of attributes on one element.
+    AttributesPerElement,
+    /// Number of elements open at the same time.
+    Depth,
+    /// Length of an element or attribute name, in bytes.
+    NameBytes,
+    /// Size of the output, in bytes.
+    OutputBytes,
+}
+
+impl std::fmt::Display for Limit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Limit::Elements => "elements",
+            Limit::AttributesPerElement => "attributes on one element",
+            Limit::Depth => "nested elements",
+            Limit::NameBytes => "bytes in a name",
+            Limit::OutputBytes => "bytes of output",
+        })
+    }
 }
 
 /// A [`Result`](std::result::Result) with [`AbxError`] as the error type.

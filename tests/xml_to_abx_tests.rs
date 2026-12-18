@@ -1,6 +1,9 @@
 #![cfg(feature = "xml")]
 
-use android_abx::{AbxParser, Attribute, AttributeValue, Event};
+use android_abx::{
+    AbxError, AbxParser, Attribute, AttributeValue, Event, Limit, XmlToAbxLimits,
+    xml_to_abx_with_limits,
+};
 
 #[test]
 fn xml_to_abx_encodes_self_closing_tag() {
@@ -248,5 +251,157 @@ fn output_is_identical_to_0_4_0() {
         let mut out = Vec::new();
         android_abx::xml_to_abx_into(xml, &mut out).unwrap();
         assert_eq!(out, expected, "{name}");
+        let out = xml_to_abx_with_limits(xml, Vec::new(), &XmlToAbxLimits::default()).unwrap();
+        assert_eq!(out, expected, "{name}");
     }
+}
+
+#[track_caller]
+fn assert_limit(xml: &str, at_max: XmlToAbxLimits, below: XmlToAbxLimits, expected: (Limit, u64)) {
+    let full = android_abx::xml_to_abx(xml).unwrap();
+    assert_eq!(
+        xml_to_abx_with_limits(xml, Vec::new(), &at_max).unwrap(),
+        full
+    );
+
+    let mut out = Vec::new();
+    match xml_to_abx_with_limits(xml, &mut out, &below) {
+        Err(AbxError::LimitExceeded { limit, max }) => assert_eq!((limit, max), expected),
+        other => panic!("expected LimitExceeded, got {other:?}"),
+    }
+    assert!(out.len() < full.len());
+    assert!(full.starts_with(&out));
+}
+
+fn unlimited() -> XmlToAbxLimits {
+    XmlToAbxLimits::default()
+}
+
+#[test]
+fn limit_elements() {
+    assert_limit(
+        "<r><a/><b></b><c/></r>",
+        unlimited().max_elements(4),
+        unlimited().max_elements(3),
+        (Limit::Elements, 3),
+    );
+}
+
+#[test]
+fn limit_attributes_is_per_element() {
+    assert_limit(
+        r#"<r a="1" b="2"><x a="1" b="2" c="3"/><y a="1"/></r>"#,
+        unlimited().max_attributes_per_element(3),
+        unlimited().max_attributes_per_element(2),
+        (Limit::AttributesPerElement, 2),
+    );
+}
+
+#[test]
+fn limit_attributes_writes_nothing_past_the_maximum() {
+    let mut out = Vec::new();
+    let limits = unlimited().max_attributes_per_element(2);
+    xml_to_abx_with_limits(r#"<r a="1" b="2" c="3"/>"#, &mut out, &limits).unwrap_err();
+    let mut parser = AbxParser::new(&out).unwrap();
+    parser.next_event().unwrap();
+    match parser.next_event().unwrap().unwrap() {
+        Event::StartTag { attributes, .. } => assert_eq!(attributes.len(), 2),
+        other => panic!("expected StartTag, got {other:?}"),
+    }
+}
+
+#[test]
+fn limit_depth_counts_start_and_empty_tags_and_resets_on_close() {
+    for xml in [
+        "<r><a><b/></a><a><b/></a><c/></r>",
+        "<r><a><b></b></a><a><b></b></a></r>",
+    ] {
+        assert_limit(
+            xml,
+            unlimited().max_depth(3),
+            unlimited().max_depth(2),
+            (Limit::Depth, 2),
+        );
+    }
+}
+
+#[test]
+fn limit_name_bytes_covers_elements_and_attributes() {
+    for xml in ["<r><abcd/></r>", r#"<r abcd="a long enough value"/>"#] {
+        assert_limit(
+            xml,
+            unlimited().max_name_bytes(4),
+            unlimited().max_name_bytes(3),
+            (Limit::NameBytes, 3),
+        );
+    }
+}
+
+#[test]
+fn limit_output_bytes_holds_at_every_size() {
+    let (_, xml, full) = GOLDEN[5];
+    let len = full.len() as u64;
+    assert_limit(
+        xml,
+        unlimited().max_output_bytes(len),
+        unlimited().max_output_bytes(len - 1),
+        (Limit::OutputBytes, len - 1),
+    );
+    for max in 0..len {
+        let mut out = Vec::new();
+        let err =
+            xml_to_abx_with_limits(xml, &mut out, &unlimited().max_output_bytes(max)).unwrap_err();
+        assert!(
+            matches!(err, AbxError::LimitExceeded { limit: Limit::OutputBytes, max: m } if m == max),
+            "{max}: {err:?}"
+        );
+        assert!(out.len() as u64 <= max);
+        assert!(full.starts_with(&out));
+    }
+}
+
+#[test]
+fn sink_error_is_reported_as_io() {
+    struct Failing;
+    impl std::io::Write for Failing {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("disk full"))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let result = xml_to_abx_with_limits("<a/>", Failing, &unlimited().max_output_bytes(100));
+    assert!(matches!(result, Err(AbxError::Io(_))));
+}
+
+#[test]
+fn custom_entities_and_doctype_are_not_expanded() {
+    let xml = r#"<!DOCTYPE r [<!ENTITY lol "expanded">]><r>&lol;</r>"#;
+    let events = android_abx::abx_events(&android_abx::xml_to_abx(xml).unwrap()).unwrap();
+    assert_eq!(
+        events[1],
+        Event::DocDecl(r#"r [<!ENTITY lol "expanded">]"#.into())
+    );
+    assert_eq!(events[3], Event::EntityReference("lol".into()));
+}
+
+#[test]
+fn more_names_than_the_intern_pool_holds_round_trip() {
+    const COUNT: usize = 0xFFFE + 100;
+    let mut xml = String::from("<r>");
+    for _ in 0..2 {
+        for i in 0..COUNT {
+            xml.push_str(&format!("<n{i}/>"));
+        }
+    }
+    xml.push_str("</r>");
+
+    let events = android_abx::abx_events(&android_abx::xml_to_abx(&xml).unwrap()).unwrap();
+    let names = events[2..].iter().filter_map(|e| match e {
+        Event::StartTag { name, .. } => Some(name.as_str()),
+        _ => None,
+    });
+    let expected: Vec<String> = (0..COUNT).map(|i| format!("n{i}")).collect();
+    assert!(names.eq(expected.iter().chain(&expected).map(String::as_str)));
 }
