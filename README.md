@@ -10,7 +10,7 @@ A Rust parser and encoder for Android Binary XML (ABX), the format Android's
 
 ```toml
 [dependencies]
-android-abx = "0.4"
+android-abx = "0.5"
 ```
 
 This crate does not read `AndroidManifest.xml` or resource XML from an APK.
