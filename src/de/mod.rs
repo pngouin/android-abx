@@ -74,7 +74,8 @@ pub fn from_element<T: DeserializeOwned>(
 ///
 /// Returns a parse error if the input is malformed, or
 /// [`AbxError::Deserialization`] if the document has no root element or it does
-/// not match `T`.
+/// not match `T`. Returns [`AbxError::LimitExceeded`] if elements are nested more
+/// than 128 levels deep.
 ///
 /// # Examples
 ///

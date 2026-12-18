@@ -45,12 +45,12 @@ pub enum AbxError {
     /// The XML text passed to `xml_to_abx` is malformed.
     #[error("XML parse error: {0}")]
     Xml(String),
-    /// The document exceeds a limit set by the caller.
+    /// The document exceeds a limit.
     #[error("limit exceeded: more than {max} {limit}")]
     LimitExceeded {
         /// The limit that was exceeded.
         limit: Limit,
-        /// The maximum that was set.
+        /// The maximum allowed.
         max: u64,
     },
 }

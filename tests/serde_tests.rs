@@ -3,7 +3,7 @@
 
 use std::io::Cursor;
 
-use android_abx::{AbxParser, AbxStreamParser, Attribute, AttributeValue};
+use android_abx::{AbxError, AbxParser, AbxStreamParser, Attribute, AttributeValue, Limit};
 use serde::Deserialize;
 
 mod common;
@@ -756,4 +756,94 @@ fn from_slice_supports_nested_children_like_deserialize_next() {
             ],
         }
     );
+}
+
+#[derive(Debug, Deserialize)]
+struct Node {
+    id: u32,
+    node: Option<Box<Node>>,
+}
+
+fn nested(levels: usize) -> Vec<u8> {
+    let mut body = Vec::new();
+    for id in 0..levels {
+        body.extend(start_tag("node"));
+        body.extend(attr_int("id", id as i32));
+    }
+    for _ in 0..levels {
+        body.extend(end_tag("node"));
+    }
+    body
+}
+
+fn assert_too_deep<T: std::fmt::Debug>(result: Result<T, AbxError>) {
+    assert!(
+        matches!(
+            result,
+            Err(AbxError::LimitExceeded {
+                limit: Limit::Depth,
+                max: 128
+            })
+        ),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn deserialize_accepts_128_levels_and_rejects_129() {
+    let data = document(&[nested(128)]);
+    for root in [
+        android_abx::from_slice::<Node>(&data).unwrap(),
+        android_abx::from_reader::<_, Node>(Cursor::new(&data)).unwrap(),
+    ] {
+        let last = std::iter::successors(Some(&root), |n| n.node.as_deref()).last();
+        assert_eq!(last.unwrap().id, 127);
+    }
+
+    let data = document(&[nested(129)]);
+    assert_too_deep(android_abx::from_slice::<Node>(&data));
+    assert_too_deep(android_abx::from_reader::<_, Node>(Cursor::new(&data)));
+}
+
+#[test]
+fn deserialize_depth_is_counted_from_the_matched_element() {
+    let mut body = Vec::new();
+    for _ in 0..1000 {
+        body.extend(start_tag("wrapper"));
+    }
+    body.extend(nested(128));
+    let data = document(&[body]);
+    let mut parser = AbxParser::new(&data).unwrap();
+    assert!(parser.deserialize_next::<Node>("node").unwrap().is_some());
+}
+
+#[test]
+fn deserialize_rejects_a_million_levels_without_overflowing() {
+    #[derive(Debug, Deserialize)]
+    struct Ignored {}
+
+    let data = document(&[nested(1_000_000)]);
+    assert_too_deep(android_abx::from_slice::<Node>(&data));
+    assert_too_deep(android_abx::from_slice::<Ignored>(&data));
+    let unclosed = &data[..data.len() / 2];
+    assert!(android_abx::from_slice::<Node>(unclosed).is_err());
+}
+
+#[test]
+fn deserialize_iter_continues_after_a_too_deep_element() {
+    let data = document(&[
+        start_tag("root"),
+        nested(1),
+        nested(500),
+        start_tag("node"),
+        attr_int("id", 7),
+        end_tag("node"),
+        end_tag("root"),
+    ]);
+    let mut parser = AbxStreamParser::new(Cursor::new(&data)).unwrap();
+    let mut records = parser.deserialize_iter::<Node>("node");
+    assert_eq!(records.next().unwrap().unwrap().id, 0);
+    assert_too_deep(records.next().unwrap());
+    assert_eq!(records.next().unwrap().unwrap().id, 7);
+    assert!(records.next().is_none());
 }

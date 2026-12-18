@@ -2,9 +2,12 @@ use std::io::Read;
 
 use serde::de::DeserializeOwned;
 
-use crate::{AbxError, AbxParser, AbxStreamParser, Attribute, Event, InternedStr, Result};
+use crate::{AbxError, AbxParser, AbxStreamParser, Attribute, Event, InternedStr, Limit, Result};
 
 use super::element::ElementDeserializer;
+
+// Building, deserializing and dropping the element tree all recurse.
+const MAX_DEPTH: usize = 128;
 
 pub(crate) trait EventSource {
     fn next_event(&mut self) -> Result<Option<Event>>;
@@ -63,7 +66,7 @@ where
     S: EventSource,
     T: DeserializeOwned,
 {
-    let (text, children) = read_element_body(source)?;
+    let (text, children) = read_element_body(source, 1)?;
     let de = ElementDeserializer {
         attributes: &attributes,
         text: text.as_deref(),
@@ -80,15 +83,40 @@ pub(crate) struct ElementData {
 
 pub(crate) type ChildList = Vec<(InternedStr, ElementData)>;
 
+/// Consume events until `open` elements are closed.
+fn skip_elements<S: EventSource>(source: &mut S, mut open: usize) -> Result<()> {
+    while open > 0 {
+        match source.next_event()? {
+            Some(Event::StartTag { .. }) => open += 1,
+            Some(Event::EndTag { .. }) => open -= 1,
+            Some(Event::EndDocument) | None => break,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Consume up to the matching end tag, collecting text and children.
-fn read_element_body<S: EventSource>(source: &mut S) -> Result<(Option<String>, ChildList)> {
+///
+/// Past `MAX_DEPTH`, the whole outermost element is consumed before failing.
+fn read_element_body<S: EventSource>(
+    source: &mut S,
+    depth: usize,
+) -> Result<(Option<String>, ChildList)> {
     let mut text = String::new();
     let mut has_text = false;
     let mut children = Vec::new();
     loop {
         match source.next_event()? {
             Some(Event::StartTag { name, attributes }) => {
-                let (child_text, child_children) = read_element_body(source)?;
+                if depth == MAX_DEPTH {
+                    skip_elements(source, depth + 1)?;
+                    return Err(AbxError::LimitExceeded {
+                        limit: Limit::Depth,
+                        max: MAX_DEPTH as u64,
+                    });
+                }
+                let (child_text, child_children) = read_element_body(source, depth + 1)?;
                 children.push((
                     name,
                     ElementData {
